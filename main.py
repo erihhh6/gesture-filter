@@ -15,6 +15,7 @@ import numpy as np
 
 from effects import EFFECTS, apply_in_quad
 from gestures import GestureDetector
+from invisibility import CAPTURE_DELAY, PLATE
 from tracker import FINGER_TIPS, HandTracker, QuadTracker
 
 WINDOW = "gesture fx"
@@ -28,6 +29,8 @@ REWIND_ON_GESTURE = 0.25  # s - undo the frame distortion from fingers curling i
 SCREENSHOT_DIR = Path(__file__).resolve().parent / "screenshots"
 # keys 1..9 then 0 pick effects 1..10
 EFFECT_KEYS = {ord(str((i + 1) % 10)): i for i in range(min(len(EFFECTS), 10))}
+EFFECT_NAMES = [name for name, _ in EFFECTS]
+INVISIBLE_IDX, CLOAK_IDX = EFFECT_NAMES.index("invisible"), EFFECT_NAMES.index("cloak")
 
 
 def parse_args() -> argparse.Namespace:
@@ -151,6 +154,11 @@ def main() -> None:
 
             hands = tracker.detect(frame)
 
+            # --- background plate (fed the clean frame, before anything is drawn on it) ---
+            plate_status = PLATE.feed(frame, now)
+            if plate_status == "done":
+                flash("background captured")
+
             # --- gestures ---
             ev = gestures.update(hands, now)
             if ev.busy and not was_busy:
@@ -187,10 +195,19 @@ def main() -> None:
             )
             draw_text(
                 frame,
-                f"1-{min(len(EFFECTS), 9)},0 / n,b effect | [ ] size | l lock | f soft edge | "
+                "1-9,0 / n,b effect | i invisible | c background | [ ] size | l lock | f soft edge | "
                 "e boost | g gestures | d detector | s snap | q quit",
                 (10, 46), scale=0.45,
             )
+            if PLATE.capturing and plate_status:
+                if plate_status.isdigit():
+                    draw_centered(frame, "step out of the shot", h // 2 - 70)
+                    draw_centered(frame, plate_status, h // 2, LOCK_COLOR)
+                else:
+                    draw_centered(frame, plate_status, h // 2, LOCK_COLOR)
+            elif effect_idx in (INVISIBLE_IDX, CLOAK_IDX) and PLATE.image is None:
+                draw_text(frame, f"no background yet: press c, step out of the shot ({CAPTURE_DELAY:.0f}s)",
+                          (10, h - 40), LOCK_COLOR)
             if quad is None:
                 draw_text(frame, "frame it: both hands, thumbs + index fingers = 4 corners", (10, h - 14), WHITE)
             if now < flash_until:
@@ -224,8 +241,15 @@ def main() -> None:
                 flash(f"gestures {'on' if gestures.enabled else 'off'}")
             elif key == ord("d"):
                 debug_view = not debug_view
+            elif key == ord("i"):
+                # jump to invisible; pressing again switches between invisible and cloak
+                effect_idx = CLOAK_IDX if effect_idx == INVISIBLE_IDX else INVISIBLE_IDX
+                flash(EFFECT_NAMES[effect_idx])
+            elif key == ord("c"):
+                PLATE.start_capture(now)
             elif key == ord("m"):
                 mirror = not mirror
+                PLATE.flip()  # keep the background plate lined up with the image
             elif key == ord("t"):
                 show_tips = not show_tips
             elif key == ord("s"):

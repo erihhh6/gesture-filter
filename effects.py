@@ -11,6 +11,8 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
+from invisibility import cloak, invisible
+
 ASCII_CHARS = " .:-=+*#%@"
 
 
@@ -158,6 +160,8 @@ EFFECTS = [
     ("edges", edges),
     ("crt", crt),
     ("mirror", mirror),
+    ("invisible", invisible),
+    ("cloak", cloak),
 ]
 
 
@@ -179,10 +183,14 @@ def apply_in_quad(frame: np.ndarray, quad: np.ndarray, effect, size: int, feathe
         return
 
     roi = frame[y0:y1, x0:x1]
-    filtered = effect(roi, size)
-
     mask = np.zeros(roi.shape[:2], dtype=np.uint8)
     cv2.fillConvexPoly(mask, np.round(quad - (x0, y0)).astype(np.int32), 255, cv2.LINE_AA)
+
+    if getattr(effect, "needs_context", False):
+        filtered = effect(roi, size, (x0, y0, x1, y1), mask, frame.shape)
+    else:
+        filtered = effect(roi, size)
+
     if feather > 0:
         alpha = cv2.GaussianBlur(mask, (0, 0), feather / 2).astype(np.float32) * (1.0 / 255.0)
         roi[:] = cv2.blendLinear(filtered, roi, alpha, 1.0 - alpha)
